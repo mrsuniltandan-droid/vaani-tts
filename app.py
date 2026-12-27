@@ -17,7 +17,7 @@ def health_check():
     return jsonify({
         "status": "online",
         "ready": True,
-        "voice": "कहानी वाली भारी आवाज़ (Fixed)"
+        "voice": "Fixed Hindi Storytelling Voice"
     })
 
 @app.route("/voices", methods=["GET"])
@@ -25,7 +25,7 @@ def get_voices():
     return jsonify([
         {
             "id": FIXED_VOICE_ID,
-            "name": "कहानी वाली भारी आवाज़ (Fixed)",
+            "name": "Fixed Hindi Storytelling Voice",
             "gender": "Male",
             "language": "hi-IN"
         }
@@ -40,7 +40,7 @@ def generate_tts():
         text = data.get("text", "").strip()
         
         if not text:
-            return jsonify({"error": "कृपया कुछ हिंदी टेक्स्ट लिखें।"}), 400
+            return jsonify({"error": "Text is empty"}), 400
 
         url = "https://fish.audio"
         headers = {
@@ -59,7 +59,7 @@ def generate_tts():
 
         if response.status_code != 200:
             return jsonify({
-                "error": "Fish Audio से आवाज़ बनाने में समस्या आई।",
+                "error": "Fish Audio API failed",
                 "details": response.text
             }), 500
 
