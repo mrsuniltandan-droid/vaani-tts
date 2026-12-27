@@ -1,4 +1,6 @@
 flask
 flask-cors
-requests
+edge-tts
+gTTS
+imageio-ffmpeg
 gunicorn
