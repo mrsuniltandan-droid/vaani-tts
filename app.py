@@ -1,119 +1,119 @@
 import os
-import re
-import tempfile
-import subprocess
-import imageio_ffmpeg
+import base64
+import requests
 from flask import Flask, request, jsonify, make_response
 from flask_cors import CORS
-from gtts import gTTS
 
 app = Flask(__name__)
 CORS(app)
 
-# यहाँ आप जितनी चाहें उतनी आवाज़ें जोड़ या बदल सकते हैं—ऐप में अपने-आप दिखेंगी!
+# Render की Environment Variables में अपनी SARVAM_API_KEY डालें
+SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
+
 VOICE_CATALOG = [
     {
-        "id": "adam_storyteller",
-        "name": "Adam — गहरी कथावाचक आवाज़ (Audiobook)",
+        "id": "arvind_deep",
+        "name": "Arvind — दमदार कथावाचक पुरुष (Audiobook & Story)",
         "gender": "Male",
-        "style": "Deep Baritone",
-        "preview_text": "नमस्ते दोस्तों, यह मेरी गहरी कथावाचक आवाज़ का नमूना है।",
-        "filter": "asetrate=24000*0.79,aresample=24000,atempo=1.18,equalizer=f=95:t=q:w=1.1:g=5,equalizer=f=3200:t=q:w=1.4:g=3,acompressor=threshold=-17dB:ratio=3:attack=15:release=220"
+        "style": "Deep & Emotional",
+        "speaker": "arvind",
+        "pitch": -0.15,
+        "pace": 0.92,
+        "preview_text": "नमस्ते दोस्तों, आज हम जीवन के उस गहरे रहस्य को समझेंगे जो हर इंसान की तकदीर बदल सकता है।"
     },
     {
-        "id": "neil_spiritual",
-        "name": "Neil — शांत वचन व सुविचार (Spiritual)",
+        "id": "amol_calm",
+        "name": "Amol — शांत वचन और सुविचार (Spiritual & Warm)",
         "gender": "Male",
-        "style": "Calm & Warm",
-        "preview_text": "सफलता उन्हीं को मिलती है जो अपने विचारों पर विश्वास रखते हैं।",
-        "filter": "asetrate=24000*0.83,aresample=24000,atempo=1.14,equalizer=f=120:t=q:w=1.0:g=4,equalizer=f=3300:t=q:w=1.4:g=2,acompressor=threshold=-18dB:ratio=2.5:attack=20:release=250"
+        "style": "Calm & Soulful",
+        "speaker": "amol",
+        "pitch": -0.10,
+        "pace": 0.88,
+        "preview_text": "जब मन शांत होता है, तभी भीतर की असली शक्ति जागती है।"
     },
     {
-        "id": "arjun_energetic",
-        "name": "Arjun — जोश भरा युवा (Motivational)",
-        "gender": "Male",
-        "style": "Crisp & Energetic",
-        "preview_text": "आज का हर एक पल आपकी जिंदगी बदलने की ताकत रखता है।",
-        "filter": "asetrate=24000*0.87,aresample=24000,atempo=1.16,equalizer=f=180:t=q:w=1.2:g=3,equalizer=f=2800:t=q:w=1.3:g=4,acompressor=threshold=-15dB:ratio=3:attack=10:release=180"
-    },
-    {
-        "id": "rudra_cinematic",
-        "name": "Rudra — रहस्यमयी भारी आवाज़ (Cinematic)",
-        "gender": "Male",
-        "style": "Ultra Deep",
-        "preview_text": "अंधेरे के पार ही असली रोशनी का रहस्य छिपा होता है।",
-        "filter": "asetrate=24000*0.74,aresample=24000,atempo=1.24,equalizer=f=85:t=q:w=1.1:g=6,equalizer=f=2200:t=q:w=1.5:g=3,acompressor=threshold=-18dB:ratio=3.5:attack=15:release=250"
-    },
-    {
-        "id": "kavya_soft",
-        "name": "Kavya — सौम्य महिला आवाज़ (Natural Female)",
+        "id": "meera_natural",
+        "name": "Meera — स्वाभाविक और भावपूर्ण महिला (Natural Female)",
         "gender": "Female",
-        "style": "Soft & Clear",
-        "preview_text": "आपका स्वागत है, आइए आज एक नई कहानी की शुरुआत करते हैं।",
-        "filter": "asetrate=24000*1.02,aresample=24000,atempo=0.98,equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=4000:t=q:w=1.5:g=4,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=200"
+        "style": "Warm & Clear",
+        "speaker": "meera",
+        "pitch": 0.0,
+        "pace": 0.95,
+        "preview_text": "आपका स्वागत है, आइए आज एक नई और प्रेरणादायक कहानी की शुरुआत करते हैं।"
+    },
+    {
+        "id": "pavithra_soft",
+        "name": "Pavithra — सौम्य कथावाचक (Soft Storyteller)",
+        "gender": "Female",
+        "style": "Gentle & Expressive",
+        "speaker": "pavithra",
+        "pitch": -0.05,
+        "pace": 0.90,
+        "preview_text": "हर अंधेरी रात के बाद एक नई सुबह का उजाला जरूर आता है।"
     }
 ]
 
-def synthesize_wav(text, audio_filter):
-    text = re.sub(r'([।?!])\s*', r'\1 ... ', text)
-    text = re.sub(r'(,)\s*', r'\1 .. ', text)
+def generate_sarvam_wav(text, speaker, pitch, pace):
+    if not SARVAM_API_KEY:
+        raise ValueError("Render me SARVAM_API_KEY set nahi hai")
 
-    mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
-    wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
-
-    try:
-        tts = gTTS(text=text, lang="hi", tld="co.in", slow=False)
-        tts.save(mp3_file)
-
-        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-        subprocess.run(
-            [
-                ffmpeg_exe, "-y", "-i", mp3_file,
-                "-af", audio_filter,
-                "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
-                wav_file
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        with open(wav_file, "rb") as f:
-            return f.read()
-    finally:
-        for p in (mp3_file, wav_file):
-            if os.path.exists(p):
-                os.remove(p)
+    url = "https://sarvam.ai"
+    headers = {
+        "api-subscription-key": SARVAM_API_KEY,
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "inputs": [text[:500]],
+        "target_language_code": "hi-IN",
+        "speaker": speaker,
+        "pitch": pitch,
+        "pace": pace,
+        "loudness": 1.5,
+        "speech_sample_rate": 24000,
+        "enable_preprocessing": True,
+        "model": "bulbul:v1"
+    }
+    res = requests.post(url, json=payload, headers=headers, timeout=30)
+    res.raise_for_status()
+    audio_b64 = res.json()["audios"][0]
+    return base64.b64decode(audio_b64)
 
 @app.route("/", methods=["GET"])
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({
         "status": "ok",
-        "model": "eleven-dynamic-hindi-studio",
-        "device": "cpu",
-        "gpu_name": "Render Cloud Studio",
+        "model": "sarvam-bulbul-hindi-pro",
+        "device": "cloud-gpu",
+        "gpu_name": "Sarvam AI Neural Engine",
         "cached_voices": len(VOICE_CATALOG),
-        "version": "5.0.0"
+        "version": "7.0.0"
     })
 
 @app.route("/voices", methods=["GET"])
 def get_voices():
-    public_list = [
-        {
-            "id": v["id"],
-            "name": v["name"],
-            "gender": v["gender"],
-            "style": v["style"],
-            "preview_text": v["preview_text"]
-        }
-        for v in VOICE_CATALOG
-    ]
-    return jsonify({"voices": public_list})
+    return jsonify({
+        "voices": [
+            {
+                "id": v["id"],
+                "name": v["name"],
+                "gender": v["gender"],
+                "style": v["style"],
+                "preview_text": v["preview_text"]
+            }
+            for v in VOICE_CATALOG
+        ]
+    })
 
 @app.route("/preview/<voice_id>", methods=["GET", "POST"])
 def preview_voice(voice_id):
     selected = next((v for v in VOICE_CATALOG if v["id"] == voice_id), VOICE_CATALOG[0])
-    wav_bytes = synthesize_wav(selected["preview_text"], selected["filter"])
+    wav_bytes = generate_sarvam_wav(
+        selected["preview_text"],
+        selected["speaker"],
+        selected["pitch"],
+        selected["pace"]
+    )
     resp = make_response(wav_bytes)
     resp.headers["Content-Type"] = "audio/wav"
     resp.headers["Content-Length"] = str(len(wav_bytes))
@@ -136,13 +136,18 @@ def clone_voice():
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
 
     if not text:
-        return jsonify({"status": "saved", "ok": True, "speaker": "dynamic"})
+        return jsonify({"status": "saved", "ok": True, "speaker": "arvind"})
 
     voice_id = str(data.get("voice_id") or data.get("tone") or data.get("voice") or "").lower().strip()
     selected = next((v for v in VOICE_CATALOG if v["id"] in voice_id or voice_id in v["id"]), VOICE_CATALOG[0])
 
     try:
-        wav_bytes = synthesize_wav(text, selected["filter"])
+        wav_bytes = generate_sarvam_wav(
+            text,
+            selected["speaker"],
+            selected["pitch"],
+            selected["pace"]
+        )
         resp = make_response(wav_bytes)
         resp.headers["Content-Type"] = "audio/wav"
         resp.headers["Content-Length"] = str(len(wav_bytes))
