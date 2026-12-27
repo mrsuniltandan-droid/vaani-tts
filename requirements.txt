@@ -1,6 +1,4 @@
 flask
 flask-cors
-edge-tts>=7.0.0
-gTTS
-imageio-ffmpeg
+requests
 gunicorn
