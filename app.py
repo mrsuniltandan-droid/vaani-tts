@@ -7,7 +7,6 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-# Render की Environment Variables में अपनी SARVAM_API_KEY डालें
 SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 
 VOICE_CATALOG = [
@@ -87,7 +86,7 @@ def health():
         "device": "cloud-gpu",
         "gpu_name": "Sarvam AI Neural Engine",
         "cached_voices": len(VOICE_CATALOG),
-        "version": "7.0.0"
+        "version": "7.1.0"
     })
 
 @app.route("/voices", methods=["GET"])
