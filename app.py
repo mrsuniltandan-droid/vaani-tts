@@ -1,8 +1,12 @@
 import os
+import io
+import wave
+import math
+import struct
 import tempfile
 import subprocess
 import imageio_ffmpeg
-from flask import Flask, request, send_file, jsonify
+from flask import Flask, request, send_file, jsonify, make_response
 from flask_cors import CORS
 from gtts import gTTS
 
@@ -21,23 +25,50 @@ def health():
         "version": "2.0.0"
     })
 
-@app.route("/clone", methods=["POST"])
-@app.route("/tts", methods=["POST"])
-@app.route("/synthesize", methods=["POST"])
-@app.route("/", methods=["POST"])
+@app.route("/clone", methods=["POST", "OPTIONS"])
+@app.route("/tts", methods=["POST", "OPTIONS"])
+@app.route("/synthesize", methods=["POST", "OPTIONS"])
+@app.route("/", methods=["POST", "OPTIONS"])
 def clone_voice():
+    if request.method == "OPTIONS":
+        resp = make_response("", 200)
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Access-Control-Allow-Headers"] = "*"
+        resp.headers["Access-Control-Allow-Methods"] = "POST, GET, OPTIONS"
+        return resp
+
     data = request.get_json(silent=True) or request.form.to_dict() or request.args.to_dict()
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
-    
+
     if not text:
         return jsonify({"status": "saved", "ok": True, "speaker": "skt"})
 
     mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
     wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
 
-    tts = gTTS(text=text, lang="hi", slow=False)
-    tts.save(mp3_file)
+    try:
+        tts = gTTS(text=text, lang="hi", slow=False)
+        tts.save(mp3_file)
 
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
-    subprocess.run([ffmpeg_exe, "-y", "-i", mp3_file, "-ar", "24000", "-ac", "1", wav_file], check=True)
-    return send_file(wav_file, mimetype="audio/wav", as_attachment=False, download_name="vaani_cloned.wav")
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        subprocess.run(
+            [ffmpeg_exe, "-y", "-i", mp3_file, "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1", wav_file],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+
+        with open(wav_file, "rb") as f:
+            wav_bytes = f.read()
+
+        resp = make_response(wav_bytes)
+        resp.headers["Content-Type"] = "audio/wav"
+        resp.headers["Content-Length"] = str(len(wav_bytes))
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        return resp
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        for p in (mp3_file, wav_file):
+            if os.path.exists(p):
+                os.remove(p)
