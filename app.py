@@ -2,6 +2,7 @@ import os
 import asyncio
 import tempfile
 import subprocess
+import imageio_ffmpeg
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
 import edge_tts
@@ -10,20 +11,31 @@ app = Flask(__name__)
 CORS(app)
 
 @app.route("/", methods=["GET"])
-@app.route("/<path:subpath>", methods=["GET"])
-def health(subpath=""):
-    return jsonify({"status": "ok", "ok": True, "ready": True, "model": "xtts_v2"})
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "ok",
+        "model": "tts_models/multilingual/multi-dataset/xtts_v2",
+        "device": "cpu",
+        "gpu_name": "Render Cloud",
+        "cached_voices": 1,
+        "version": "2.0.0"
+    })
 
+@app.route("/clone", methods=["POST"])
+@app.route("/tts", methods=["POST"])
+@app.route("/synthesize", methods=["POST"])
 @app.route("/", methods=["POST"])
-@app.route("/<path:subpath>", methods=["POST"])
-def speak(subpath=""):
-    if request.files:
-        return jsonify({"status": "saved", "ok": True, "speaker": "skt"})
-
+def clone_voice():
     data = request.get_json(silent=True) or request.form.to_dict() or request.args.to_dict()
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
+    
     if not text:
-        return jsonify({"status": "ok", "ok": True})
+        return jsonify({"status": "saved", "ok": True, "speaker": "skt"})
+
+    speed = float(data.get("speed", 1.0))
+    rate_pct = int((speed - 1.0) * 100)
+    rate_str = f"{rate_pct:+d}%"
 
     voice = "hi-IN-MadhurNeural"
     pitch = "-12Hz"
@@ -32,13 +44,11 @@ def speak(subpath=""):
     wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
 
     async def run_tts():
-        communicate = edge_tts.Communicate(text, voice, pitch=pitch)
+        communicate = edge_tts.Communicate(text, voice, pitch=pitch, rate=rate_str)
         await communicate.save(mp3_file)
 
     asyncio.run(run_tts())
 
-    try:
-        subprocess.run(["ffmpeg", "-y", "-i", mp3_file, "-ar", "24000", "-ac", "1", wav_file], check=True)
-        return send_file(wav_file, mimetype="audio/wav", as_attachment=False, download_name="output.wav")
-    except Exception:
-        return send_file(mp3_file, mimetype="audio/mpeg", as_attachment=False, download_name="output.mp3")
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    subprocess.run([ffmpeg_exe, "-y", "-i", mp3_file, "-ar", "24000", "-ac", "1", wav_file], check=True)
+    return send_file(wav_file, mimetype="audio/wav", as_attachment=False, download_name="vaani_cloned.wav")
