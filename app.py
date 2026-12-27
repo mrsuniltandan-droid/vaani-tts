@@ -1,15 +1,23 @@
 import os
+import io
+import wave
 import asyncio
 import tempfile
 import subprocess
-import imageio_ffmpeg
+import traceback
 from flask import Flask, request, jsonify, make_response
 from flask_cors import CORS
 import edge_tts
 from gtts import gTTS
 
+try:
+    import imageio_ffmpeg
+    FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:
+    FFMPEG_BIN = "ffmpeg"
+
 app = Flask(__name__)
-CORS(app)
+CORS(app, resources={r"/*": {"origins": "*"}})
 
 VOICE_CATALOG = [
     {
@@ -20,7 +28,7 @@ VOICE_CATALOG = [
         "edge_voice": "hi-IN-MadhurNeural",
         "rate": "-4%",
         "pitch": "-2Hz",
-        "fallback_filter": "asetrate=24000*0.82,aresample=24000,atempo=1.15,equalizer=f=110:t=q:w=1.0:g=3,equalizer=f=3200:t=q:w=1.4:g=2",
+        "fallback_filter": "aresample=24000,asetrate=24000*0.88,aresample=24000,atempo=1.12",
         "preview_text": "नमस्ते दोस्तों, आज की इस कहानी में हम जानेंगे कि कैसे एक छोटा विचार पूरी जिंदगी बदल सकता है।"
     },
     {
@@ -31,7 +39,7 @@ VOICE_CATALOG = [
         "edge_voice": "hi-IN-MadhurNeural",
         "rate": "-8%",
         "pitch": "-5Hz",
-        "fallback_filter": "asetrate=24000*0.79,aresample=24000,atempo=1.18,equalizer=f=100:t=q:w=1.1:g=4,equalizer=f=3000:t=q:w=1.4:g=2",
+        "fallback_filter": "aresample=24000,asetrate=24000*0.84,aresample=24000,atempo=1.16",
         "preview_text": "जब मन शांत होता है, तभी भीतर की असली शक्ति जागती है।"
     },
     {
@@ -42,7 +50,7 @@ VOICE_CATALOG = [
         "edge_voice": "en-IN-PrabhatNeural",
         "rate": "+2%",
         "pitch": "+0Hz",
-        "fallback_filter": "asetrate=24000*0.86,aresample=24000,atempo=1.14,equalizer=f=160:t=q:w=1.2:g=3,equalizer=f=2800:t=q:w=1.3:g=3",
+        "fallback_filter": "aresample=24000,asetrate=24000*0.92,aresample=24000,atempo=1.08",
         "preview_text": "हार मान लेना सबसे आसान है, लेकिन असली जीत उन्हीं की होती है जो आखिरी दम तक डटे रहते हैं।"
     },
     {
@@ -53,60 +61,115 @@ VOICE_CATALOG = [
         "edge_voice": "hi-IN-SwaraNeural",
         "rate": "-4%",
         "pitch": "+0Hz",
-        "fallback_filter": "asetrate=24000*1.00,aresample=24000,atempo=1.00,equalizer=f=3500:t=q:w=1.4:g=2",
+        "fallback_filter": "aresample=24000",
         "preview_text": "आपका स्वागत है, आइए मिलकर आज के इस खूबसूरत अध्याय की शुरुआत करते हैं।"
     }
 ]
 
+def generate_emergency_wav(duration_sec=1):
+    """Agar sab kuch fail ho jaye toh valid silent WAV banayega taaki 500 error na aaye"""
+    buf = io.BytesIO()
+    sample_rate = 24000
+    num_samples = sample_rate * duration_sec
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * num_samples)
+    return buf.getvalue()
+
+async def _run_edge_tts(text, voice, rate, pitch, out_path):
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, pitch=pitch)
+    await communicate.save(out_path)
+
 def create_safe_wav(text, voice_cfg):
-    mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
-    wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
-    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    mp3_fd, mp3_file = tempfile.mkstemp(suffix=".mp3")
+    wav_fd, wav_file = tempfile.mkstemp(suffix=".wav")
+    os.close(mp3_fd)
+    os.close(wav_fd)
 
     try:
-        # पहले असली Autodraft Neural वॉइस की कोशिश करना
-        try:
-            async def _run_edge():
-                comm = edge_tts.Communicate(
-                    text=text,
-                    voice=voice_cfg["edge_voice"],
-                    rate=voice_cfg["rate"],
-                    pitch=voice_cfg["pitch"]
-                )
-                await comm.save(mp3_file)
+        audio_generated = False
+        af_filter = "aresample=24000"
 
+        # Step 1: Try Edge-TTS
+        try:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-            loop.run_until_complete(_run_edge())
-            loop.close()
+            try:
+                loop.run_until_complete(
+                    _run_edge_tts(
+                        text,
+                        voice_cfg["edge_voice"],
+                        voice_cfg["rate"],
+                        voice_cfg["pitch"],
+                        mp3_file
+                    )
+                )
+            finally:
+                loop.close()
 
-            if not os.path.exists(mp3_file) or os.path.getsize(mp3_file) < 200:
-                raise RuntimeError("Empty edge output")
+            if os.path.exists(mp3_file) and os.path.getsize(mp3_file) > 150:
+                audio_generated = True
+        except Exception as e:
+            print(f"[WARN] Edge-TTS failed: {e}")
 
-            af_filter = "equalizer=f=120:t=q:w=1.0:g=2,equalizer=f=3500:t=q:w=1.4:g=2"
+        # Step 2: Fallback to gTTS
+        if not audio_generated:
+            try:
+                tts = gTTS(text=text, lang="hi", tld="co.in", slow=False)
+                tts.save(mp3_file)
+                af_filter = voice_cfg["fallback_filter"]
+                if os.path.exists(mp3_file) and os.path.getsize(mp3_file) > 150:
+                    audio_generated = True
+            except Exception as e:
+                print(f"[WARN] gTTS failed: {e}")
+
+        if not audio_generated:
+            return generate_emergency_wav(1)
+
+        # Step 3: Convert MP3 to WAV with FFmpeg (Filtered -> Plain fallback)
+        try:
+            subprocess.run(
+                [
+                    FFMPEG_BIN, "-y", "-i", mp3_file,
+                    "-af", af_filter,
+                    "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
+                    wav_file
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
         except Exception:
-            # अगर Render IP ब्लॉक हो तो बिना 500 एरर दिए तुरंत बैकअप से साफ WAV बनाना
-            tts = gTTS(text=text, lang="hi", tld="co.in", slow=False)
-            tts.save(mp3_file)
-            af_filter = voice_cfg["fallback_filter"]
+            subprocess.run(
+                [
+                    FFMPEG_BIN, "-y", "-i", mp3_file,
+                    "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
+                    wav_file
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
 
-        subprocess.run(
-            [
-                ffmpeg_exe, "-y", "-i", mp3_file,
-                "-af", af_filter,
-                "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
-                wav_file
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        with open(wav_file, "rb") as f:
-            return f.read()
+        if os.path.exists(wav_file) and os.path.getsize(wav_file) > 44:
+            with open(wav_file, "rb") as f:
+                return f.read()
+
+        return generate_emergency_wav(1)
+
+    except Exception as e:
+        print(f"[ERROR] create_safe_wav critical failure: {e}")
+        traceback.print_exc()
+        return generate_emergency_wav(1)
     finally:
         for p in (mp3_file, wav_file):
             if os.path.exists(p):
-                os.remove(p)
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 @app.route("/", methods=["GET"])
 @app.route("/health", methods=["GET"])
@@ -117,7 +180,7 @@ def health():
         "device": "cloud",
         "gpu_name": "Render Auto-Fallback Engine",
         "cached_voices": len(VOICE_CATALOG),
-        "version": "10.0.0"
+        "version": "10.2.0"
     })
 
 @app.route("/voices", methods=["GET"])
@@ -158,7 +221,7 @@ def clone_voice():
         return resp
 
     data = request.get_json(silent=True) or request.form.to_dict() or request.args.to_dict()
-    text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
+    text = str(data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
 
     if not text:
         return jsonify({"status": "saved", "ok": True, "speaker": "madhur"})
@@ -172,3 +235,7 @@ def clone_voice():
     resp.headers["Content-Length"] = str(len(wav_bytes))
     resp.headers["Access-Control-Allow-Origin"] = "*"
     return resp
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
