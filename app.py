@@ -1,56 +1,60 @@
 import os
-import asyncio
 import tempfile
 import subprocess
+import requests
 import imageio_ffmpeg
 from flask import Flask, request, jsonify, make_response
 from flask_cors import CORS
-import edge_tts
-from gtts import gTTS
 
 app = Flask(__name__)
 CORS(app)
 
-VOICES = {
-    "madhur_story": ("hi-IN-MadhurNeural", "-4%", "-2Hz", "Madhur कहानीकार पुरुष"),
-    "madhur_calm": ("hi-IN-MadhurNeural", "-8%", "-5Hz", "Madhur शांत वचन"),
-    "prabhat_energetic": ("en-IN-PrabhatNeural", "+2%", "+0Hz", "Prabhat जोश भरा युवा"),
-    "swara_story": ("hi-IN-SwaraNeural", "-4%", "+0Hz", "Swara भावपूर्ण महिला")
-}
+FISH_API_KEY = os.environ.get("FISH_API_KEY", "").strip()
+DEFAULT_VOICE_ID = os.environ.get("FISH_VOICE_ID", "").strip()
+FISH_MODEL = os.environ.get("FISH_MODEL", "s3-pro-free").strip()
 
-def make_wav(text, vid):
-    v_name, rate, pitch, _ = VOICES.get(vid, VOICES["madhur_story"])
+def make_fish_wav(text, ref_id=""):
+    voice_id = ref_id or DEFAULT_VOICE_ID
+    headers = {
+        "Authorization": f"Bearer {FISH_API_KEY}",
+        "Content-Type": "application/json",
+        "model": FISH_MODEL
+    }
+    payload = {"text": text, "format": "mp3"}
+    if voice_id:
+        payload["reference_id"] = voice_id
+
+    res = requests.post("https://api.fish.audio/v1/tts", json=payload, headers=headers, timeout=60)
+    res.raise_for_status()
+
     mp3 = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
     wav = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     try:
-        try:
-            async def run():
-                await edge_tts.Communicate(text, v_name, rate=rate, pitch=pitch).save(mp3)
-            asyncio.run(run())
-        except Exception:
-            gTTS(text=text, lang="hi", tld="co.in").save(mp3)
-
+        with open(mp3, "wb") as f:
+            f.write(res.content)
         subprocess.run([ff, "-y", "-i", mp3, "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1", wav], check=True)
         with open(wav, "rb") as f:
             return f.read()
     finally:
         for p in (mp3, wav):
-            if os.path.exists(p): os.remove(p)
+            if os.path.exists(p):
+                os.remove(p)
 
 @app.route("/", methods=["GET"])
 @app.route("/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok", "version": "11.0"})
+    return jsonify({"status": "ok", "engine": "fish-audio", "model": FISH_MODEL})
 
 @app.route("/voices", methods=["GET"])
 def get_voices():
-    return jsonify({"voices": [{"id": k, "name": v[3]} for k, v in VOICES.items()]})
+    return jsonify({"voices": [{"id": DEFAULT_VOICE_ID or "default", "name": "My Fish Audio Voice"}]})
 
 @app.route("/preview/<vid>", methods=["GET", "POST"])
 def preview(vid):
-    data = make_wav("नमस्ते दोस्तों, आज की कहानी में आपका स्वागत है।", vid)
-    r = make_response(data)
+    ref = "" if vid == "default" else vid
+    wav_data = make_fish_wav("नमस्ते दोस्तों, आज की इस कहानी में आपका स्वागत है।", ref)
+    r = make_response(wav_data)
     r.headers["Content-Type"] = "audio/wav"
     return r
 
@@ -64,9 +68,11 @@ def tts():
     text = str(d.get("text") or d.get("prompt") or d.get("script") or "").strip()
     if not text:
         return jsonify({"ok": True})
-    vid = str(d.get("voice_id") or d.get("voice") or "madhur_story").strip()
-    data = make_wav(text, vid)
-    r = make_response(data)
+    vid = str(d.get("reference_id") or d.get("voice_id") or d.get("voice") or "").strip()
+    if vid in ("madhur_story", "default", "none"):
+        vid = ""
+    wav_data = make_fish_wav(text, vid)
+    r = make_response(wav_data)
     r.headers["Content-Type"] = "audio/wav"
     return r
 
