@@ -1,11 +1,10 @@
 import os
-import asyncio
 import tempfile
 import subprocess
 import imageio_ffmpeg
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
-import edge_tts
+from gtts import gTTS
 
 app = Flask(__name__)
 CORS(app)
@@ -33,21 +32,11 @@ def clone_voice():
     if not text:
         return jsonify({"status": "saved", "ok": True, "speaker": "skt"})
 
-    speed = float(data.get("speed", 1.0))
-    rate_pct = int((speed - 1.0) * 100)
-    rate_str = f"{rate_pct:+d}%"
-
-    voice = "hi-IN-MadhurNeural"
-    pitch = "-12Hz"
-
     mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
     wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
 
-    async def run_tts():
-        communicate = edge_tts.Communicate(text, voice, pitch=pitch, rate=rate_str)
-        await communicate.save(mp3_file)
-
-    asyncio.run(run_tts())
+    tts = gTTS(text=text, lang="hi", slow=False)
+    tts.save(mp3_file)
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     subprocess.run([ffmpeg_exe, "-y", "-i", mp3_file, "-ar", "24000", "-ac", "1", wav_file], check=True)
