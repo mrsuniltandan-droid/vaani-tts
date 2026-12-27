@@ -7,13 +7,18 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-# यहाँ अपनी Fish Audio API Key और क्लोन की गई आवाज़ की ID डालें
-FISH_API_KEY = os.environ.get("FISH_API_KEY", "यहाँ_अपनी_FISH_API_KEY_डालें")
-FIXED_VOICE_ID = os.environ.get("FIXED_VOICE_ID", "यहाँ_अपनी_क्लोन_आवाज़_की_ID_डालें")
+FISH_API_KEY = os.environ.get("FISH_API_KEY", "")
+FIXED_VOICE_ID = os.environ.get("FIXED_VOICE_ID", "af1c33f2c44141b99113747191538ff9")
 
 @app.route("/", methods=["GET"])
-def home():
-    return jsonify({"status": "online", "voice": "Fixed Hindi Storytelling Voice"})
+@app.route("/health", methods=["GET"])
+@app.route("/status", methods=["GET"])
+def health_check():
+    return jsonify({
+        "status": "online",
+        "ready": True,
+        "voice": "कहानी वाली भारी आवाज़ (Fixed)"
+    })
 
 @app.route("/voices", methods=["GET"])
 def get_voices():
@@ -27,6 +32,8 @@ def get_voices():
     ])
 
 @app.route("/tts", methods=["POST"])
+@app.route("/synthesize", methods=["POST"])
+@app.route("/generate", methods=["POST"])
 def generate_tts():
     try:
         data = request.get_json(silent=True) or {}
@@ -51,7 +58,10 @@ def generate_tts():
         response = requests.post(url, json=payload, headers=headers, timeout=60)
 
         if response.status_code != 200:
-            return jsonify({"error": "सर्वर पर API Key या Voice ID जांचें।", "details": response.text}), 500
+            return jsonify({
+                "error": "Fish Audio से आवाज़ बनाने में समस्या आई।",
+                "details": response.text
+            }), 500
 
         audio_stream = io.BytesIO(response.content)
         audio_stream.seek(0)
