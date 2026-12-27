@@ -1,92 +1,115 @@
 import os
-import base64
-import requests
+import asyncio
+import tempfile
+import subprocess
+import imageio_ffmpeg
 from flask import Flask, request, jsonify, make_response
 from flask_cors import CORS
+import edge_tts
 
 app = Flask(__name__)
 CORS(app)
 
-SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY", "").strip()
-
+# Autodraft AI जैसी असली, प्राकृतिक और भावनात्मक भारतीय आवाज़ें
 VOICE_CATALOG = [
     {
-        "id": "arvind_deep",
-        "name": "Arvind — दमदार कथावाचक पुरुष (Audiobook & Story)",
+        "id": "autodraft_madhur_story",
+        "name": "Madhur — Autodraft कहानीकार पुरुष (Story & Audiobook)",
         "gender": "Male",
-        "style": "Deep & Emotional",
-        "speaker": "arvind",
-        "pitch": -0.15,
-        "pace": 0.92,
-        "preview_text": "नमस्ते दोस्तों, आज हम जीवन के उस गहरे रहस्य को समझेंगे जो हर इंसान की तकदीर बदल सकता है।"
+        "style": "Natural Emotional Baritone",
+        "edge_voice": "hi-IN-MadhurNeural",
+        "rate": "-5%",
+        "pitch": "-2Hz",
+        "preview_text": "नमस्ते दोस्तों! आज की इस कहानी में हम जानेंगे कि कैसे एक छोटा-सा विचार पूरी जिंदगी बदल सकता है।"
     },
     {
-        "id": "amol_calm",
-        "name": "Amol — शांत वचन और सुविचार (Spiritual & Warm)",
+        "id": "autodraft_madhur_calm",
+        "name": "Madhur शांत — वचन और सुविचार (Spiritual & Deep)",
         "gender": "Male",
         "style": "Calm & Soulful",
-        "speaker": "amol",
-        "pitch": -0.10,
-        "pace": 0.88,
-        "preview_text": "जब मन शांत होता है, तभी भीतर की असली शक्ति जागती है।"
+        "edge_voice": "hi-IN-MadhurNeural",
+        "rate": "-9%",
+        "pitch": "-4Hz",
+        "preview_text": "जब चारों तरफ अंधेरा दिखे, तो समझ लेना कि एक नई सुबह बस आने ही वाली है।"
     },
     {
-        "id": "meera_natural",
-        "name": "Meera — स्वाभाविक और भावपूर्ण महिला (Natural Female)",
+        "id": "autodraft_prabhat_energetic",
+        "name": "Prabhat — जोश भरा युवा (Motivational & Bold)",
+        "gender": "Male",
+        "style": "Energetic & Crisp",
+        "edge_voice": "en-IN-PrabhatNeural",
+        "rate": "+2%",
+        "pitch": "+0Hz",
+        "preview_text": "हार मान लेना सबसे आसान है, लेकिन असली जीत उन्हीं की होती है जो आखिरी दम तक डटे रहते हैं!"
+    },
+    {
+        "id": "autodraft_swara_story",
+        "name": "Swara — Autodraft भावपूर्ण महिला (Natural Female)",
+        "gender": "Female",
+        "style": "Expressive & Soft",
+        "edge_voice": "hi-IN-SwaraNeural",
+        "rate": "-4%",
+        "pitch": "+0Hz",
+        "preview_text": "आपका स्वागत है, आइए मिलकर आज के इस खूबसूरत अध्याय की शुरुआत करते हैं।"
+    },
+    {
+        "id": "autodraft_neerja_warm",
+        "name": "Neerja — मधुर और सौम्य आवाज़ (Warm Narrator)",
         "gender": "Female",
         "style": "Warm & Clear",
-        "speaker": "meera",
-        "pitch": 0.0,
-        "pace": 0.95,
-        "preview_text": "आपका स्वागत है, आइए आज एक नई और प्रेरणादायक कहानी की शुरुआत करते हैं।"
-    },
-    {
-        "id": "pavithra_soft",
-        "name": "Pavithra — सौम्य कथावाचक (Soft Storyteller)",
-        "gender": "Female",
-        "style": "Gentle & Expressive",
-        "speaker": "pavithra",
-        "pitch": -0.05,
-        "pace": 0.90,
-        "preview_text": "हर अंधेरी रात के बाद एक नई सुबह का उजाला जरूर आता है।"
+        "edge_voice": "en-IN-NeerjaNeural",
+        "rate": "-3%",
+        "pitch": "-1Hz",
+        "preview_text": "जीवन की हर छोटी खुशी को महसूस करना ही असली सफलता है।"
     }
 ]
 
-def generate_sarvam_wav(text, speaker, pitch, pace):
-    if not SARVAM_API_KEY:
-        raise ValueError("Render me SARVAM_API_KEY set nahi hai")
+def generate_autodraft_wav(text, edge_voice, rate, pitch):
+    mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
+    wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
 
-    url = "https://sarvam.ai"
-    headers = {
-        "api-subscription-key": SARVAM_API_KEY,
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "inputs": [text[:500]],
-        "target_language_code": "hi-IN",
-        "speaker": speaker,
-        "pitch": pitch,
-        "pace": pace,
-        "loudness": 1.5,
-        "speech_sample_rate": 24000,
-        "enable_preprocessing": True,
-        "model": "bulbul:v1"
-    }
-    res = requests.post(url, json=payload, headers=headers, timeout=30)
-    res.raise_for_status()
-    audio_b64 = res.json()["audios"][0]
-    return base64.b64decode(audio_b64)
+    try:
+        async def _run():
+            communicate = edge_tts.Communicate(
+                text=text,
+                voice=edge_voice,
+                rate=rate,
+                pitch=pitch
+            )
+            await communicate.save(mp3_file)
+
+        asyncio.run(_run())
+
+        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        # बिना किसी पिच स्ट्रेच के केवल हल्का स्टूडियो क्लैरिटी फ़िल्टर (Zero Robotic Distortion)
+        subprocess.run(
+            [
+                ffmpeg_exe, "-y", "-i", mp3_file,
+                "-af", "equalizer=f=120:t=q:w=1.0:g=2,equalizer=f=3500:t=q:w=1.4:g=2",
+                "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
+                wav_file
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        with open(wav_file, "rb") as f:
+            return f.read()
+    finally:
+        for p in (mp3_file, wav_file):
+            if os.path.exists(p):
+                os.remove(p)
 
 @app.route("/", methods=["GET"])
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({
         "status": "ok",
-        "model": "sarvam-bulbul-hindi-pro",
-        "device": "cloud-gpu",
-        "gpu_name": "Sarvam AI Neural Engine",
+        "model": "autodraft-neural-hindi-studio",
+        "device": "cloud-neural",
+        "gpu_name": "Neural Voice Engine",
         "cached_voices": len(VOICE_CATALOG),
-        "version": "7.1.0"
+        "version": "9.0.0"
     })
 
 @app.route("/voices", methods=["GET"])
@@ -107,11 +130,11 @@ def get_voices():
 @app.route("/preview/<voice_id>", methods=["GET", "POST"])
 def preview_voice(voice_id):
     selected = next((v for v in VOICE_CATALOG if v["id"] == voice_id), VOICE_CATALOG[0])
-    wav_bytes = generate_sarvam_wav(
+    wav_bytes = generate_autodraft_wav(
         selected["preview_text"],
-        selected["speaker"],
-        selected["pitch"],
-        selected["pace"]
+        selected["edge_voice"],
+        selected["rate"],
+        selected["pitch"]
     )
     resp = make_response(wav_bytes)
     resp.headers["Content-Type"] = "audio/wav"
@@ -135,17 +158,17 @@ def clone_voice():
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
 
     if not text:
-        return jsonify({"status": "saved", "ok": True, "speaker": "arvind"})
+        return jsonify({"status": "saved", "ok": True, "speaker": "autodraft"})
 
     voice_id = str(data.get("voice_id") or data.get("tone") or data.get("voice") or "").lower().strip()
     selected = next((v for v in VOICE_CATALOG if v["id"] in voice_id or voice_id in v["id"]), VOICE_CATALOG[0])
 
     try:
-        wav_bytes = generate_sarvam_wav(
+        wav_bytes = generate_autodraft_wav(
             text,
-            selected["speaker"],
-            selected["pitch"],
-            selected["pace"]
+            selected["edge_voice"],
+            selected["rate"],
+            selected["pitch"]
         )
         resp = make_response(wav_bytes)
         resp.headers["Content-Type"] = "audio/wav"
