@@ -10,7 +10,6 @@ CORS(app)
 FISH_API_KEY = os.environ.get("FISH_API_KEY", "")
 FIXED_VOICE_ID = os.environ.get("FIXED_VOICE_ID", "af1c33f2c44141b99113747191538ff9")
 
-@app.route("/", methods=["GET"])
 @app.route("/health", methods=["GET"])
 @app.route("/status", methods=["GET"])
 def health_check():
@@ -31,10 +30,18 @@ def get_voices():
         }
     ])
 
+@app.route("/", methods=["GET", "POST"])
 @app.route("/tts", methods=["POST"])
 @app.route("/synthesize", methods=["POST"])
 @app.route("/generate", methods=["POST"])
 def generate_tts():
+    if request.method == "GET":
+        return jsonify({
+            "status": "online",
+            "ready": True,
+            "voice": "Fixed Hindi Storytelling Voice"
+        })
+
     try:
         data = request.get_json(silent=True) or {}
         text = data.get("text", "").strip()
