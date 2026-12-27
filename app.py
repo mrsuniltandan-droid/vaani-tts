@@ -7,8 +7,8 @@ from flask_cors import CORS
 app = Flask(__name__)
 CORS(app)
 
-FISH_API_KEY = os.environ.get("FISH_API_KEY", "")
-FIXED_VOICE_ID = os.environ.get("FIXED_VOICE_ID", "af1c33f2c44141b99113747191538ff9")
+FISH_API_KEY = os.environ.get("FISH_API_KEY", "").strip()
+FIXED_VOICE_ID = os.environ.get("FIXED_VOICE_ID", "af1c33f2c44141b99113747191538ff9").strip()
 
 @app.route("/health", methods=["GET"])
 @app.route("/status", methods=["GET"])
@@ -49,10 +49,11 @@ def generate_tts():
         if not text:
             return jsonify({"error": "Text is empty"}), 400
 
-        url = "https://fish.audio"
+        url = "https://api.fish.audio/v1/tts"
         headers = {
             "Authorization": f"Bearer {FISH_API_KEY}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            "model": "s3-pro"
         }
         payload = {
             "text": text,
@@ -67,6 +68,7 @@ def generate_tts():
         if response.status_code != 200:
             return jsonify({
                 "error": "Fish Audio API failed",
+                "status_code": response.status_code,
                 "details": response.text
             }), 500
 
