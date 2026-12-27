@@ -16,7 +16,7 @@ def health():
         "status": "ok",
         "model": "tts_models/multilingual/multi-dataset/xtts_v2",
         "device": "cpu",
-        "gpu_name": "Render Cloud",
+        "gpu_name": "Render Studio Narrator",
         "cached_voices": 1,
         "version": "2.0.0"
     })
@@ -48,8 +48,15 @@ def clone_voice():
 
         ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
         
-        # आवाज़ को भारी पुरुष (Deep Male) बनाने के लिए पिच घटाकर और बेस बढ़ाकर 24kHz WAV बनाना
-        audio_filter = "asetrate=24000*0.76,aresample=24000,atempo=1.22,bass=g=5"
+        # ऑडियोबुक, वचन और सुविचार के लिए मखमली भारी पुरुष कथावाचक (Storyteller Baritone) फ़िल्टर
+        audio_filter = (
+            "asetrate=24000*0.81,"
+            "aresample=24000,"
+            "atempo=1.15,"
+            "equalizer=f=130:t=q:w=1.2:g=4,"
+            "equalizer=f=3200:t=q:w=1.5:g=2,"
+            "acompressor=threshold=-18dB:ratio=3:attack=20:release=250"
+        )
         
         subprocess.run(
             [
