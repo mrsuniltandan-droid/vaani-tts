@@ -1,6 +1,7 @@
 import os
 import asyncio
 import tempfile
+import subprocess
 from flask import Flask, request, send_file, jsonify
 from flask_cors import CORS
 import edge_tts
@@ -11,7 +12,7 @@ CORS(app)
 @app.route("/", methods=["GET"])
 @app.route("/<path:subpath>", methods=["GET"])
 def health(subpath=""):
-    return jsonify({"status": "ok", "ok": True, "ready": True, "model": "vaani-cloud-hi"})
+    return jsonify({"status": "ok", "ok": True, "ready": True, "model": "xtts_v2"})
 
 @app.route("/", methods=["POST"])
 @app.route("/<path:subpath>", methods=["POST"])
@@ -25,17 +26,19 @@ def speak(subpath=""):
         return jsonify({"status": "ok", "ok": True})
 
     voice = "hi-IN-MadhurNeural"
-    pitch = data.get("pitch", "-10Hz")
-    if isinstance(pitch, (int, float)):
-        hz = int((float(pitch) - 1.0) * 50)
-        pitch = f"{hz:+d}Hz"
-    elif not str(pitch).endswith("Hz"):
-        pitch = "-10Hz"
+    pitch = "-12Hz"
 
-    out = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3")
+    mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
+    wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
+
     async def run_tts():
         communicate = edge_tts.Communicate(text, voice, pitch=pitch)
-        await communicate.save(out.name)
+        await communicate.save(mp3_file)
 
     asyncio.run(run_tts())
-    return send_file(out.name, mimetype="audio/mpeg", as_attachment=False, download_name="output.mp3")
+
+    try:
+        subprocess.run(["ffmpeg", "-y", "-i", mp3_file, "-ar", "24000", "-ac", "1", wav_file], check=True)
+        return send_file(wav_file, mimetype="audio/wav", as_attachment=False, download_name="output.wav")
+    except Exception:
+        return send_file(mp3_file, mimetype="audio/mpeg", as_attachment=False, download_name="output.mp3")
