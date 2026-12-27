@@ -1,6 +1,4 @@
 flask
 flask-cors
 gunicorn
-gTTS
-pydub
-imageio-ffmpeg
+requests
