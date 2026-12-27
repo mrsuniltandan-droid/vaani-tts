@@ -14,7 +14,7 @@ CORS(app)
 def health():
     return jsonify({
         "status": "ok",
-        "model": "tts_models/multilingual/multi-dataset/xtts_v2",
+        "model": "neil-studio-pro-hi-male",
         "device": "cpu",
         "gpu_name": "Render Studio Narrator",
         "cached_voices": 1,
@@ -37,7 +37,7 @@ def clone_voice():
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
 
     if not text:
-        return jsonify({"status": "saved", "ok": True, "speaker": "skt"})
+        return jsonify({"status": "saved", "ok": True, "speaker": "neil"})
 
     mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
     wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
@@ -48,14 +48,14 @@ def clone_voice():
 
         ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
         
-        # ऑडियोबुक, वचन और सुविचार के लिए मखमली भारी पुरुष कथावाचक (Storyteller Baritone) फ़िल्टर
+        # Neil Studio Pro: ऑडियोबुक, वचन और सुविचार के लिए साफ़ व मखमली हिंदी पुरुष आवाज़
         audio_filter = (
-            "asetrate=24000*0.81,"
+            "asetrate=24000*0.84,"
             "aresample=24000,"
-            "atempo=1.15,"
-            "equalizer=f=130:t=q:w=1.2:g=4,"
-            "equalizer=f=3200:t=q:w=1.5:g=2,"
-            "acompressor=threshold=-18dB:ratio=3:attack=20:release=250"
+            "atempo=1.14,"
+            "equalizer=f=110:t=q:w=1.0:g=3,"
+            "equalizer=f=3500:t=q:w=1.4:g=3,"
+            "acompressor=threshold=-16dB:ratio=2.5:attack=15:release=200"
         )
         
         subprocess.run(
