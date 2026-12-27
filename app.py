@@ -1,12 +1,8 @@
 import os
-import io
-import wave
-import math
-import struct
 import tempfile
 import subprocess
 import imageio_ffmpeg
-from flask import Flask, request, send_file, jsonify, make_response
+from flask import Flask, request, jsonify, make_response
 from flask_cors import CORS
 from gtts import gTTS
 
@@ -51,8 +47,17 @@ def clone_voice():
         tts.save(mp3_file)
 
         ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        
+        # आवाज़ को भारी पुरुष (Deep Male) बनाने के लिए पिच घटाकर और बेस बढ़ाकर 24kHz WAV बनाना
+        audio_filter = "asetrate=24000*0.76,aresample=24000,atempo=1.22,bass=g=5"
+        
         subprocess.run(
-            [ffmpeg_exe, "-y", "-i", mp3_file, "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1", wav_file],
+            [
+                ffmpeg_exe, "-y", "-i", mp3_file,
+                "-af", audio_filter,
+                "-acodec", "pcm_s16le", "-ar", "24000", "-ac", "1",
+                wav_file
+            ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
