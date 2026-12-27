@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 import subprocess
 import imageio_ffmpeg
@@ -14,7 +15,7 @@ CORS(app)
 def health():
     return jsonify({
         "status": "ok",
-        "model": "neil-studio-pro-hi-male",
+        "model": "eleven-adam-hindi-studio",
         "device": "cpu",
         "gpu_name": "Render Studio Narrator",
         "cached_voices": 1,
@@ -37,7 +38,11 @@ def clone_voice():
     text = (data.get("text") or data.get("prompt") or data.get("script") or data.get("input") or "").strip()
 
     if not text:
-        return jsonify({"status": "saved", "ok": True, "speaker": "neil"})
+        return jsonify({"status": "saved", "ok": True, "speaker": "adam"})
+
+    # स्वाभाविक ठहराव (ElevenLabs जैसी लय) के लिए विराम चिह्नों पर पॉज़ जोड़ना
+    text = re.sub(r'([।?!])\s*', r'\1 ... ', text)
+    text = re.sub(r'(,)\s*', r'\1 .. ', text)
 
     mp3_file = tempfile.NamedTemporaryFile(delete=False, suffix=".mp3").name
     wav_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
@@ -48,14 +53,14 @@ def clone_voice():
 
         ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
         
-        # Neil Studio Pro: ऑडियोबुक, वचन और सुविचार के लिए साफ़ व मखमली हिंदी पुरुष आवाज़
+        # ElevenLabs 'Adam' जैसी गहरी, मखमली और दमदार कथावाचक आवाज़ का फ़िल्टर
         audio_filter = (
-            "asetrate=24000*0.84,"
+            "asetrate=24000*0.79,"
             "aresample=24000,"
-            "atempo=1.14,"
-            "equalizer=f=110:t=q:w=1.0:g=3,"
-            "equalizer=f=3500:t=q:w=1.4:g=3,"
-            "acompressor=threshold=-16dB:ratio=2.5:attack=15:release=200"
+            "atempo=1.18,"
+            "equalizer=f=95:t=q:w=1.1:g=5,"
+            "equalizer=f=3200:t=q:w=1.4:g=3,"
+            "acompressor=threshold=-17dB:ratio=3:attack=15:release=220"
         )
         
         subprocess.run(
