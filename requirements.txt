@@ -2,5 +2,3 @@ flask
 flask-cors
 requests
 gunicorn
-edge-tts
-gTTS
